@@ -1,0 +1,39 @@
+# WARP hostname routes reach only the existing internal Traefik. Never publish
+# these hosts through hgd1-apps or public DNS. Promote to letsencrypt after checks.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: dashboard
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-staging
+spec:
+  ingressClassName: internal
+  tls:
+    - hosts: [bifrost.buunk.org]
+      secretName: dashboard-tls
+  rules:
+    - host: bifrost.buunk.org
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: { service: { name: dashboard, port: { number: 80 } } }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: api
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-staging
+spec:
+  ingressClassName: internal
+  tls:
+    - hosts: [ai.buunk.org]
+      secretName: api-tls
+  rules:
+    - host: ai.buunk.org
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: { service: { name: api, port: { number: 80 } } }

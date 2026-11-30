@@ -5,25 +5,27 @@ Flux, existing CloudNativePG/backups and SOPS; no custom images or build pipelin
 
 | Endpoint | Access |
 | --- | --- |
-| `https://bifrost.buunk.org` | Dashboard: existing Keycloak account, **`admins` only** |
-| `https://ai.buunk.org/v1` | OpenAI-compatible HTTP/SSE API: **Bifrost virtual key required** |
+| `https://bifrost.buunk.org` | **WARP only**; dashboard: existing Keycloak account, **`admins` only** |
+| `https://ai.buunk.org/v1` | **WARP only**; OpenAI-compatible HTTP/SSE API: **Bifrost virtual key required** |
 | CLIProxyAPI | Cluster-internal only; provider login through admin port-forwards |
 
 **Prepared, not deployed.** The encrypted secrets are already generated for the
 cluster's and Jurre's existing age recipients. Platform registration is a normal
 change on [`hgd1-k8s/prepare-bifrost`](https://github.com/jurrebuunk/hgd1-k8s/tree/prepare-bifrost),
 not a patch shipped by this app. Deployment still requires merging that registration,
-then publishing routes/DNS and completing interactive Claude/Codex subscription logins.
+then adding the private WARP hostname routes and completing interactive Claude/Codex subscription logins.
+There must be **no public DNS record or public tunnel route** for either hostname.
 No accounts have been connected and no provider billing has been tested.
 
 ## Architecture and authentication
 
 ```text
-Browser -> Cloudflare Tunnel -> OAuth2 Proxy -> private dashboard adapter -> Bifrost
-                                | /admins       | shared admin credential
-                                +-- Keycloak ---+
+Browser -> WARP -> hgd1-internal tunnel -> internal Traefik -> OAuth2 Proxy
+                                                               | /admins
+                                                               +-- Keycloak
+       -> private dashboard adapter (shared admin credential) -> Bifrost
 
-Apps -> Cloudflare Tunnel -> API path allow-list -> Bifrost -> CLIProxyAPI -> providers
+Apps -> WARP -> internal Traefik -> API path allow-list -> Bifrost -> CLIProxyAPI -> providers
                                                   virtual     subscription
                                                   keys        OAuth accounts
 ```
@@ -45,7 +47,9 @@ Both Bifrost (`127.0.0.1:8080`) and the dashboard adapter (`127.0.0.1:8082`) bin
 only to loopback in the same Pod. No Service exposes them. The API listener has an
 exact path allow-list and **never injects the dashboard credential**. The only
 network-facing ports are OAuth2 Proxy and the restricted API. NetworkPolicies
-admit Cloudflare Tunnel traffic and Bifrost-to-CLIProxyAPI traffic only.
+admit internal Traefik traffic and Bifrost-to-CLIProxyAPI traffic only. Public
+cloudflared cannot reach either gateway. TLS is terminated by internal Traefik
+with cert-manager certificates, following the platform's internal-app pattern.
 
 Keycloak group removal is not instant for existing sessions: cookie refresh is
 5 minutes and maximum lifetime 8 hours. For urgent revocation, rotate the proxy
@@ -69,8 +73,9 @@ session, not the user's global Keycloak session.
 
 ## Deploy
 
-Requires the existing hgd1 Flux/CNPG/Keycloak/SOPS infrastructure and public
-Cloudflare Tunnel. This does not install another cluster, ingress or database operator.
+Requires the existing hgd1 Flux/CNPG/Keycloak/SOPS infrastructure, **internal**
+Cloudflare Tunnel (`hgd1-internal`) and internal Traefik. This does not install
+another cluster, ingress controller or database operator.
 
 ### 1. Validate and review the platform registration
 
@@ -100,11 +105,12 @@ The ownership is the same as Cloudreve, Cypht and buunk-hub:
 | --- | --- |
 | `deploy/`: workloads, databases, app-side encrypted secrets | `apps/bifrost.yaml`: Flux pointer importing shared components |
 | Dashboard proxy and API configuration | `platform/keycloak-realm/`: OIDC client, encrypted client secret, role/group mapping |
-| Login helper and validation tests | Tunnel routes when publishing; platform application/route documentation |
+| Internal Ingresses/TLS, login helper and validation tests | Internal CoreDNS names; platform application/route documentation |
 
 There is no platform patch, patch generator, or duplicate Keycloak configuration
 in this app repo. Review the ordinary platform branch before merging. Its
-registration creates no tunnel routes or DNS records.
+registration creates no public tunnel routes or public DNS records. Private
+hostname routes are managed in Cloudflare Zero Trust, not by the app manifests.
 
 ### 2. Deploy the services and Keycloak client first
 
@@ -113,7 +119,8 @@ registration creates no tunnel routes or DNS records.
 When deployment is approved, merge the reviewed `prepare-bifrost` registration
 into **`hgd1-k8s/main`** and push, using the same ordinary Git workflow as the
 other apps. Flux watches `main`, not the review branch. This registers the app and
-its Keycloak client; it does not publish the app.
+its Keycloak client and internal CoreDNS names. Private hostname routes in
+Cloudflare Zero Trust are the remaining network publication step.
 
 Then wait for Flux, or reconcile and check explicitly:
 
@@ -130,41 +137,35 @@ The Flux source fetches this public repo and imports the platform components.
 No extra deploy key is necessary. Secrets decrypt using `flux-system/sops-age`.
 CNPG creates the database login Secrets automatically.
 
-### 3. Publish
+### 3. Publish over WARP, not public DNS
 
-Only after the Services work inside the cluster, edit
-`hgd1-k8s/infrastructure/cloudflared/config.yaml` normally. Add these entries
-**above** the final `http_status:404` route:
+The app's Ingresses use class `internal` and cert-manager. The platform's
+`infrastructure/coredns/coredns-custom.yaml` rewrites both exact hostnames to
+`traefik-internal.traefik-internal.svc.cluster.local`, like Cypht.
 
-```yaml
-  - hostname: bifrost.buunk.org
-    service: http://dashboard.bifrost.svc.cluster.local:80
-  - hostname: ai.buunk.org
-    service: http://api.bifrost.svc.cluster.local:80
-```
+After the Services work, add **private hostname routes** in Cloudflare Zero Trust
+→ Networks → Tunnels → **hgd1-internal** (`46adc72d-f011-4a1d-b7fd-b4c22f3a8447`):
 
-Validate, commit and push to the platform's `main`, then reconcile:
+- `bifrost.buunk.org`
+- `ai.buunk.org`
 
-```sh
-kustomize build ../hgd1-k8s/infrastructure/cloudflared >/dev/null
-git -C ../hgd1-k8s add infrastructure/cloudflared/config.yaml
-git -C ../hgd1-k8s commit -m "Publish Keycloak-protected Bifrost dashboard and keyed API"
-git -C ../hgd1-k8s push
-flux reconcile kustomization infrastructure --with-source
-```
+**Do not create public DNS records, proxied CNAMEs or hgd1-apps ingress routes.**
+These names must resolve only through WARP. The owner's existing Gateway rule
+1100 permits access; other people need an explicit per-host Gateway allow rule
+in addition to the Keycloak dashboard group check.
 
-Create these **proxied CNAMEs** in Cloudflare (`buunk.org`):
+Initially issue staging certificates; test the internal routing and authentication,
+then change the two Ingress issuer annotations to `letsencrypt` through Git/Flux
+and verify real TLS before using the dashboard.
 
-| Name | Target |
-| --- | --- |
-| `bifrost` | `464b884a-410d-4066-8946-0532c41f1978.cfargotunnel.com` |
-| `ai` | `464b884a-410d-4066-8946-0532c41f1978.cfargotunnel.com` |
+The hub catalogue entry is managed in `buunk-hub/deploy/catalogue.yaml` with role
+`bifrost/bifrost-admin` and **`internal: true`**, so Home shows it as a WARP app.
+After adding the role, sign out/in to the hub or wait for its cached roles to refresh.
 
-The existing zone handles HTTPS; no separate Kubernetes Ingress/certificate.
-Do not route either hostname directly to Bifrost or CLIProxyAPI. After verification,
-move the prepared entries in the platform's routes/application docs to their live
-tables and update its Keycloak documentation. Optional: add a link to
-`bifrost.buunk.org` to buunk-hub's catalogue for the `bifrost-admin` role.
+Checks on WARP: both hostnames resolve to Cloudflare's private-hostname range,
+HTTPS has a valid certificate, dashboard redirects to Keycloak, unkeyed API
+requests get 401/403, and management paths on the API hostname return 404.
+Check via a public DNS resolver that neither hostname has A/AAAA/CNAME records.
 
 ### 4. Connect subscription accounts
 
@@ -212,7 +213,7 @@ curl --fail --no-buffer https://ai.buunk.org/v1/chat/completions \
   -d '{"model":"subscriptions/REPLACE_WITH_AVAILABLE_MODEL","stream":true,"messages":[{"role":"user","content":"Reply with gateway-ok"}]}'
 ```
 
-SDK base URL: `https://ai.buunk.org/v1`. The exposed routes are exactly
+SDK base URL: `https://ai.buunk.org/v1` (**WARP required**). The exposed routes are exactly
 `/v1/models`, `/v1/chat/completions`, `/v1/responses` (HTTP/SSE; no WebSocket API).
 No embeddings, uploads, batch API or management paths are published.
 
@@ -233,7 +234,7 @@ Before considering the deployment accepted:
 - Check CNPG backups for both databases. Test node loss/restore before relying on recovery.
 
 The Docker test covers startup/auth/isolation/restarts with **no real provider
-accounts**, not production Keycloak login, Cloudflare streaming, or subscription billing.
+accounts**, not production Keycloak login, WARP streaming, or subscription billing.
 
 ## Configuration and maintenance
 

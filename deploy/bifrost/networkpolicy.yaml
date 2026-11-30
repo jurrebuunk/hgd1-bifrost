@@ -1,4 +1,5 @@
-# Egress defaults come from hgd1-k8s. Only cloudflared can enter the gateways.
+# Egress defaults come from hgd1-k8s. Only internal Traefik (WARP) can
+# enter the gateways. Public cloudflared has no access.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -9,7 +10,7 @@ spec:
   ingress:
     - from:
         - namespaceSelector:
-            matchLabels: { kubernetes.io/metadata.name: cloudflared }
+            matchLabels: { kubernetes.io/metadata.name: traefik-internal }
       ports:
         - { port: 4180, protocol: TCP }
         - { port: 8081, protocol: TCP }

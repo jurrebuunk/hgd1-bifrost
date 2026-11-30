@@ -7,6 +7,7 @@ resources:
   - secrets.sops.yaml
   - gateway.yaml
   - networkpolicy.yaml
+  - ingress.yaml
 components:
   - ../../components/postgres
   - ../../components/egress/default

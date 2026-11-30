@@ -107,7 +107,24 @@ class DeploymentChecks(unittest.TestCase):
         self.assertEqual(len(policy["ingress"]), 1)
         ns = policy["ingress"][0]["from"][0]["namespaceSelector"]["matchLabels"]
         self.assertEqual(ns["kubernetes.io/metadata.name"], "bifrost")
-        self.assertFalse(any(d["kind"] in ("Ingress", "Gateway", "HTTPRoute") for d in DOCS))
+        self.assertFalse(any(d["kind"] in ("Ingress", "Gateway", "HTTPRoute")
+                             and d["metadata"].get("namespace") == "cliproxyapi" for d in DOCS))
+
+    def test_warp_only_ingress(self):
+        ingresses = [d for d in DOCS if d["kind"] == "Ingress"]
+        self.assertEqual(len(ingresses), 2)
+        self.assertEqual({d["spec"]["rules"][0]["host"] for d in ingresses},
+                         {"bifrost.buunk.org", "ai.buunk.org"})
+        for ingress in ingresses:
+            self.assertEqual(ingress["spec"]["ingressClassName"], "internal")
+            self.assertIn(ingress["metadata"]["annotations"]["cert-manager.io/cluster-issuer"],
+                          ("letsencrypt-staging", "letsencrypt"))
+        rule = resource("NetworkPolicy", "gateway-ingress", "bifrost")["spec"]["ingress"]
+        self.assertEqual(len(rule), 1)
+        self.assertEqual(rule[0]["from"][0]["namespaceSelector"]["matchLabels"],
+                         {"kubernetes.io/metadata.name": "traefik-internal"})
+        routes = yaml.safe_load((PLATFORM / "infrastructure/cloudflared/config.yaml").read_text())["ingress"]
+        self.assertFalse(any(r.get("hostname") in ("bifrost.buunk.org", "ai.buunk.org") for r in routes))
 
     def test_platform_registration(self):
         docs = list(yaml.safe_load_all((PLATFORM / "apps/bifrost.yaml").read_text()))
