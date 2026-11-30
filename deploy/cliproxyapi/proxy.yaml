@@ -1,0 +1,68 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cliproxyapi
+spec:
+  # One token refresher; restart/reschedule safely from replicated PostgreSQL.
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: cliproxyapi }
+  template:
+    metadata:
+      labels: { app: cliproxyapi }
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 90
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: cliproxyapi
+          image: eceasy/cli-proxy-api:v8.1.8@sha256:29717a242f16aa12256b36a2d86f5ac7bbfe2dd002f23ce66eeb27fddbc096c0
+          env:
+            - name: PGSTORE_DSN
+              valueFrom: { secretKeyRef: { name: cliproxyapi-db-app, key: uri } }
+            - { name: PGSTORE_LOCAL_PATH, value: /state }
+            - { name: WRITABLE_PATH, value: /state }
+            - { name: HOME, value: /state }
+            - { name: GOMEMLIMIT, value: 450MiB }
+          ports:
+            - { name: api, containerPort: 8317 }
+          startupProbe:
+            tcpSocket: { port: api }
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            tcpSocket: { port: api }
+          livenessProbe:
+            tcpSocket: { port: api }
+            initialDelaySeconds: 15
+            periodSeconds: 30
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { memory: 512Mi }
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: state, mountPath: /state }
+            - { name: tmp, mountPath: /tmp }
+            # PGSTORE bootstraps its config from this file only when its DB is empty.
+            - { name: seed, mountPath: /CLIProxyAPI/config.example.yaml, subPath: config.yaml, readOnly: true }
+      volumes:
+        - { name: state, emptyDir: {} }
+        - { name: tmp, emptyDir: {} }
+        - name: seed
+          secret: { secretName: cliproxyapi-credentials }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cliproxyapi
+spec:
+  selector: { app: cliproxyapi }
+  ports: [{ name: http, port: 8317, targetPort: api }]

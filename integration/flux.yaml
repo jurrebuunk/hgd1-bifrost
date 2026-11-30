@@ -1,0 +1,31 @@
+# Copy to hgd1-k8s/apps/bifrost.yaml; included in hgd1-k8s.patch.
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata:
+  name: hgd1-bifrost
+  namespace: flux-system
+spec:
+  url: https://github.com/jurrebuunk/hgd1-bifrost
+  ref: { branch: main }
+  interval: 1m
+  include:
+    - repository: { name: flux-system }
+      fromPath: components
+      toPath: components
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: bifrost
+  namespace: flux-system
+spec:
+  interval: 10m
+  retryInterval: 1m
+  timeout: 15m
+  sourceRef: { kind: GitRepository, name: hgd1-bifrost }
+  path: ./deploy
+  prune: true
+  wait: true
+  decryption:
+    provider: sops
+    secretRef: { name: sops-age }

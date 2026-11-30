@@ -1,0 +1,15 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: bifrost
+resources:
+  - namespace.yaml
+  - database.yaml
+  - secrets.sops.yaml
+  - gateway.yaml
+  - networkpolicy.yaml
+components:
+  - ../../components/postgres
+  - ../../components/egress/default
+configMapGenerator:
+  - name: bifrost-config
+    files: [config.json, nginx.conf, oauth2-proxy.cfg]

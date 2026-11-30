@@ -1,0 +1,40 @@
+# Client fragment, NOT a complete realm import. prepare-platform.py appends it
+# to the existing realm without replacing other clients/groups.
+clientId: bifrost
+name: AI Gateway
+enabled: true
+protocol: openid-connect
+publicClient: false
+clientAuthenticatorType: client-secret
+secret: $(env:BIFROST_CLIENT_SECRET)
+standardFlowEnabled: true
+implicitFlowEnabled: false
+directAccessGrantsEnabled: false
+serviceAccountsEnabled: false
+frontchannelLogout: false
+rootUrl: https://bifrost.buunk.org
+baseUrl: /
+redirectUris:
+  - https://bifrost.buunk.org/oauth2/callback
+webOrigins: []
+attributes:
+  pkce.code.challenge.method: S256
+defaultClientScopes: [basic, profile, email]
+optionalClientScopes: []
+protocolMappers:
+  - name: groups
+    protocol: openid-connect
+    protocolMapper: oidc-group-membership-mapper
+    config:
+      claim.name: groups
+      full.path: "true"
+      id.token.claim: "true"
+      access.token.claim: "true"
+      userinfo.token.claim: "true"
+  - name: audience
+    protocol: openid-connect
+    protocolMapper: oidc-audience-mapper
+    config:
+      included.client.audience: bifrost
+      id.token.claim: "true"
+      access.token.claim: "true"

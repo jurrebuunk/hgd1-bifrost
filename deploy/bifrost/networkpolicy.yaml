@@ -1,0 +1,36 @@
+# Egress defaults come from hgd1-k8s. Only cloudflared can enter the gateways.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: gateway-ingress
+spec:
+  podSelector: { matchLabels: { app: bifrost } }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: cloudflared }
+      ports:
+        - { port: 4180, protocol: TCP }
+        - { port: 8081, protocol: TCP }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: database-ingress
+spec:
+  podSelector: { matchLabels: { cnpg.io/cluster: bifrost-db } }
+  policyTypes: [Ingress]
+  ingress:
+    # Same namespace: app clients, CNPG replication, and operator-created jobs.
+    - from:
+        - podSelector: {}
+      ports: [{ port: 5432, protocol: TCP }]
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: cnpg-system }
+      ports: [{ port: 8000, protocol: TCP }]
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: monitoring }
+      ports: [{ port: 9187, protocol: TCP }]

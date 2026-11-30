@@ -1,0 +1,141 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bifrost
+spec:
+  # OSS dashboard changes are not synchronized between replicas.
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: bifrost }
+  template:
+    metadata:
+      labels: { app: bifrost }
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 90
+      securityContext:
+        runAsNonRoot: true
+        fsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: bifrost
+          image: maximhq/bifrost:v2.7.0@sha256:5d36913face05d0c55119846fd4bba12f1f7f973b8db40a9df8ff606aad01bfc
+          # No Service or externally reachable listener for the unprotected dashboard.
+          env:
+            - { name: APP_HOST, value: "127.0.0.1" }
+            - { name: APP_PORT, value: "8080" }
+            - { name: APP_DIR, value: /app/data }
+            - { name: LOG_STYLE, value: json }
+            - { name: GOMEMLIMIT, value: 450MiB }
+            - name: PGUSER
+              valueFrom: { secretKeyRef: { name: bifrost-db-app, key: username } }
+            - name: PGPASSWORD
+              valueFrom: { secretKeyRef: { name: bifrost-db-app, key: password } }
+            - name: BIFROST_ENCRYPTION_KEY
+              valueFrom: { secretKeyRef: { name: bifrost-secrets, key: encryption-key } }
+            - name: BIFROST_ADMIN_USERNAME
+              valueFrom: { secretKeyRef: { name: bifrost-secrets, key: admin-username } }
+            - name: BIFROST_ADMIN_PASSWORD
+              valueFrom: { secretKeyRef: { name: bifrost-secrets, key: admin-password } }
+            - name: BIFROST_SETUP_TOKEN
+              valueFrom: { secretKeyRef: { name: bifrost-secrets, key: setup-token } }
+            - name: BIFROST_BOOTSTRAP_VK
+              valueFrom: { secretKeyRef: { name: bifrost-secrets, key: bootstrap-virtual-key } }
+            - name: CLIPROXY_API_KEY
+              valueFrom: { secretKeyRef: { name: bifrost-secrets, key: cliproxy-api-key } }
+          startupProbe:
+            exec: { command: [wget, -q, -O, /dev/null, "http://127.0.0.1:8080/health"] }
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            exec: { command: [wget, -q, -O, /dev/null, "http://127.0.0.1:8080/health"] }
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            exec: { command: [wget, -q, -O, /dev/null, "http://127.0.0.1:8080/health"] }
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 6
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 512Mi }
+          securityContext:
+            runAsUser: 1000
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: data, mountPath: /app/data }
+            - { name: config, mountPath: /app/data/config.json, subPath: config.json, readOnly: true }
+        - name: dashboard-auth
+          image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048
+          args: [--config=/config/oauth2-proxy.cfg]
+          ports: [{ name: dashboard, containerPort: 4180 }]
+          env:
+            - name: OAUTH2_PROXY_CLIENT_SECRET
+              valueFrom: { secretKeyRef: { name: bifrost-secrets, key: oidc-client-secret } }
+            - name: OAUTH2_PROXY_COOKIE_SECRET
+              valueFrom: { secretKeyRef: { name: bifrost-secrets, key: cookie-secret } }
+          readinessProbe:
+            httpGet: { path: /ready, port: dashboard }
+          livenessProbe:
+            httpGet: { path: /ping, port: dashboard }
+            initialDelaySeconds: 10
+          resources:
+            requests: { cpu: 25m, memory: 32Mi }
+            limits: { memory: 128Mi }
+          securityContext:
+            runAsUser: 65532
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: config, mountPath: /config, readOnly: true }
+        - name: api
+          image: nginxinc/nginx-unprivileged:1.28.2-alpine@sha256:7377697a821c131a924a7105fafbe7414db4e9fcc77a6f08f776f33f141ec3f8
+          # Skip the image's startup scripts: configuration is immutable.
+          command: [nginx, -g, "daemon off;"]
+          ports: [{ name: api, containerPort: 8081 }]
+          readinessProbe:
+            httpGet: { path: /health, port: api }
+          livenessProbe:
+            httpGet: { path: /health, port: api }
+            initialDelaySeconds: 5
+          resources:
+            requests: { cpu: 25m, memory: 16Mi }
+            limits: { memory: 64Mi }
+          securityContext:
+            runAsUser: 101
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: config, mountPath: /etc/nginx/nginx.conf, subPath: nginx.conf, readOnly: true }
+            - { name: dashboard-credential, mountPath: /etc/nginx/dashboard-auth.conf, subPath: dashboard-auth.conf, readOnly: true }
+            - { name: nginx-tmp, mountPath: /tmp }
+      volumes:
+        - { name: data, emptyDir: {} }
+        - { name: nginx-tmp, emptyDir: {} }
+        - name: config
+          configMap: { name: bifrost-config }
+        - name: dashboard-credential
+          secret:
+            secretName: bifrost-secrets
+            items: [{ key: dashboard-auth.conf, path: dashboard-auth.conf }]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dashboard
+spec:
+  selector: { app: bifrost }
+  ports: [{ name: http, port: 80, targetPort: dashboard }]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api
+spec:
+  selector: { app: bifrost }
+  ports: [{ name: http, port: 80, targetPort: api }]

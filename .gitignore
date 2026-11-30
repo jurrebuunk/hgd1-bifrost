@@ -1,0 +1,8 @@
+# Flux imports platform components at artifact build time; never vendor credentials.
+/components/
+.venv/
+__pycache__/
+*.pyc
+.env
+*.plain.*
+*.decrypted.*

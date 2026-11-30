@@ -1,0 +1,79 @@
+{
+  "encryption_key": "env.BIFROST_ENCRYPTION_KEY",
+  "setup_token": "env.BIFROST_SETUP_TOKEN",
+  "client": {
+    "enable_logging": true,
+    "disable_content_logging": true,
+    "allow_per_request_content_storage_override": false,
+    "enforce_auth_on_inference": true,
+    "allowed_origins": ["https://bifrost.buunk.org"],
+    "max_request_body_size_mb": 20
+  },
+  "config_store": {
+    "enabled": true,
+    "type": "postgres",
+    "config": {
+      "host": "bifrost-db-rw",
+      "port": "5432",
+      "user": "env.PGUSER",
+      "password": "env.PGPASSWORD",
+      "db_name": "bifrost",
+      "ssl_mode": "require",
+      "max_open_conns": 10,
+      "max_idle_conns": 2
+    }
+  },
+  "logs_store": {
+    "enabled": true,
+    "type": "postgres",
+    "config": {
+      "host": "bifrost-db-rw",
+      "port": "5432",
+      "user": "env.PGUSER",
+      "password": "env.PGPASSWORD",
+      "db_name": "bifrost",
+      "ssl_mode": "require",
+      "max_open_conns": 10,
+      "max_idle_conns": 2
+    },
+    "retention_days": 14
+  },
+  "providers": {
+    "subscriptions": {
+      "custom_provider_config": {"base_provider_type": "openai"},
+      "network_config": {
+        "base_url": "http://cliproxyapi.cliproxyapi.svc.cluster.local:8317",
+        "allow_private_network": true,
+        "default_request_timeout_in_seconds": 300,
+        "stream_idle_timeout_in_seconds": 300,
+        "max_retries": 0
+      },
+      "keys": [{
+        "id": "cliproxyapi-subscriptions",
+        "name": "cliproxyapi-subscriptions",
+        "value": "env.CLIPROXY_API_KEY",
+        "models": ["*"],
+        "weight": 1
+      }]
+    }
+  },
+  "governance": {
+    "auth_config": {
+      "is_enabled": true,
+      "admin_username": "env.BIFROST_ADMIN_USERNAME",
+      "admin_password": "env.BIFROST_ADMIN_PASSWORD"
+    },
+    "virtual_keys": [{
+      "id": "bootstrap",
+      "name": "bootstrap-replace-with-per-app-keys",
+      "value": "env.BIFROST_BOOTSTRAP_VK",
+      "is_active": true,
+      "provider_configs": [{
+        "provider": "subscriptions",
+        "allowed_models": ["*"],
+        "key_ids": ["cliproxyapi-subscriptions"],
+        "weight": 1
+      }]
+    }]
+  }
+}

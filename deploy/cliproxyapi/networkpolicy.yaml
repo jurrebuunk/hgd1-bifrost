@@ -1,0 +1,35 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: proxy-ingress
+spec:
+  podSelector: { matchLabels: { app: cliproxyapi } }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: bifrost }
+          podSelector: { matchLabels: { app: bifrost } }
+      ports: [{ port: 8317, protocol: TCP }]
+    # No public route. Management binds to localhost authorization and is used
+    # via an admin's kubectl port-forward, not through the Bifrost dashboard.
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: database-ingress
+spec:
+  podSelector: { matchLabels: { cnpg.io/cluster: cliproxyapi-db } }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {}
+      ports: [{ port: 5432, protocol: TCP }]
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: cnpg-system }
+      ports: [{ port: 8000, protocol: TCP }]
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: monitoring }
+      ports: [{ port: 9187, protocol: TCP }]
