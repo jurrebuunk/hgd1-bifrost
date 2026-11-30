@@ -13,8 +13,10 @@ Flux, existing CloudNativePG/backups and SOPS; no custom images or build pipelin
 [hgd1-k8s#7](https://github.com/jurrebuunk/hgd1-k8s/pull/7). Both application
 Deployments, two replicated databases and their first S3 backups are healthy.
 The hub catalogue lists Bifrost as an internal app for `bifrost/bifrost-admin`.
-Internal ingress tests passed: Keycloak redirects, API key enforcement and management
-path isolation. Private hostname routes on `hgd1-internal` still require the owner
+Internal ingress tests passed using trusted production Let's Encrypt certificates:
+Keycloak redirects, API key enforcement and management path isolation. App containers
+have zero restarts after the database-wait fix; all `labctl health` checks pass.
+Private hostname routes on `hgd1-internal` still require the owner
 in Cloudflare Zero Trust. There must be **no public DNS record or public tunnel route**
 for either hostname. No provider accounts have been connected and no provider billing
 or real model inference has been tested.
