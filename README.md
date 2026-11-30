@@ -16,8 +16,8 @@ The hub catalogue lists Bifrost as an internal app for `bifrost/bifrost-admin`.
 Internal ingress tests passed using trusted production Let's Encrypt certificates:
 Keycloak redirects, API key enforcement and management path isolation. App containers
 have zero restarts after the database-wait fix; all `labctl health` checks pass.
-Private hostname routes on `hgd1-internal` still require the owner
-in Cloudflare Zero Trust. There must be **no public DNS record or public tunnel route**
+Private hostname routes on `hgd1-internal` are live; both names resolve and pass
+the same checks over WARP on the `default` network. There must be **no public DNS record or public tunnel route**
 for either hostname. No provider accounts have been connected and no provider billing
 or real model inference has been tested.
 
@@ -122,7 +122,7 @@ hostname routes are managed in Cloudflare Zero Trust, not by the app manifests.
 merged into `hgd1-k8s/main`; future changes use the ordinary commit/push/Flux
 workflow. Flux watches `main`, not review branches. The registration creates
 the app, its Keycloak client and internal CoreDNS names. Private hostname routes
-in Cloudflare Zero Trust are the remaining network publication step.
+in Cloudflare Zero Trust are a separate network publication step (done).
 
 Then wait for Flux, or reconcile and check explicitly:
 
