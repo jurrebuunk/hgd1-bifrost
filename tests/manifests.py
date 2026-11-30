@@ -82,6 +82,7 @@ class DeploymentChecks(unittest.TestCase):
         self.assertEqual(cfg["governance"]["auth_config"]["admin_password"], "env.BIFROST_ADMIN_PASSWORD")
         self.assertNotIn("disable_auth_on_inference", cfg["governance"]["auth_config"])
         self.assertTrue(cfg["client"]["disable_content_logging"])
+        self.assertEqual(cfg["client"]["log_retention_days"], 14)
         self.assertFalse(cfg["client"]["allow_per_request_content_storage_override"])
         self.assertEqual(list(cfg["providers"]), ["subscriptions"])
         self.assertEqual(cfg["providers"]["subscriptions"]["network_config"]["base_url"],

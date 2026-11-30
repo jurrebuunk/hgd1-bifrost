@@ -3,6 +3,7 @@
   "setup_token": "env.BIFROST_SETUP_TOKEN",
   "client": {
     "enable_logging": true,
+    "log_retention_days": 14,
     "disable_content_logging": true,
     "allow_per_request_content_storage_override": false,
     "enforce_auth_on_inference": true,
@@ -35,8 +36,7 @@
       "ssl_mode": "require",
       "max_open_conns": 10,
       "max_idle_conns": 2
-    },
-    "retention_days": 14
+    }
   },
   "providers": {
     "subscriptions": {
