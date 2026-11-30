@@ -60,6 +60,17 @@ class DeploymentChecks(unittest.TestCase):
                 self.assertIn("limits", c["resources"])
                 self.assertIn("readinessProbe", c)
 
+    def test_database_wait_before_start(self):
+        for namespace, name in (("bifrost", "bifrost"), ("cliproxyapi", "cliproxyapi")):
+            pod = resource("Deployment", name, namespace)["spec"]["template"]["spec"]
+            wait = pod["initContainers"][0]
+            self.assertEqual(wait["name"], "wait-for-postgres")
+            self.assertIn("@sha256:", wait["image"])
+            self.assertIn("until pg_isready", wait["args"][0])
+            self.assertIn("sleep 2", wait["args"][0])
+            self.assertTrue(wait["securityContext"]["readOnlyRootFilesystem"])
+            self.assertFalse(wait["securityContext"]["allowPrivilegeEscalation"])
+
     def test_dashboard_cannot_bypass_oauth(self):
         pod = resource("Deployment", "bifrost", "bifrost")["spec"]["template"]["spec"]
         bf = next(c for c in pod["containers"] if c["name"] == "bifrost")

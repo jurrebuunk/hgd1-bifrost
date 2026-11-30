@@ -1,11 +1,11 @@
 # WARP hostname routes reach only the existing internal Traefik. Never publish
-# these hosts through hgd1-apps or public DNS. Promote to letsencrypt after checks.
+# these hosts through hgd1-apps or public DNS. Staging ingress checks passed.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: dashboard
   annotations:
-    cert-manager.io/cluster-issuer: letsencrypt-staging
+    cert-manager.io/cluster-issuer: letsencrypt
 spec:
   ingressClassName: internal
   tls:
@@ -24,7 +24,7 @@ kind: Ingress
 metadata:
   name: api
   annotations:
-    cert-manager.io/cluster-issuer: letsencrypt-staging
+    cert-manager.io/cluster-issuer: letsencrypt
 spec:
   ingressClassName: internal
   tls:

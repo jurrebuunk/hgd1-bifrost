@@ -9,13 +9,15 @@ Flux, existing CloudNativePG/backups and SOPS; no custom images or build pipelin
 | `https://ai.buunk.org/v1` | **WARP only**; OpenAI-compatible HTTP/SSE API: **Bifrost virtual key required** |
 | CLIProxyAPI | Cluster-internal only; provider login through admin port-forwards |
 
-**Prepared, not deployed.** The encrypted secrets are already generated for the
-cluster's and Jurre's existing age recipients. Platform registration is a normal
-change on [`hgd1-k8s/prepare-bifrost`](https://github.com/jurrebuunk/hgd1-k8s/tree/prepare-bifrost),
-not a patch shipped by this app. Deployment still requires merging that registration,
-then adding the private WARP hostname routes and completing interactive Claude/Codex subscription logins.
-There must be **no public DNS record or public tunnel route** for either hostname.
-No accounts have been connected and no provider billing has been tested.
+**Deployed on hgd1.** Flux/Keycloak registration was merged in
+[hgd1-k8s#7](https://github.com/jurrebuunk/hgd1-k8s/pull/7). Both application
+Deployments, two replicated databases and their first S3 backups are healthy.
+The hub catalogue lists Bifrost as an internal app for `bifrost/bifrost-admin`.
+Internal ingress tests passed: Keycloak redirects, API key enforcement and management
+path isolation. Private hostname routes on `hgd1-internal` still require the owner
+in Cloudflare Zero Trust. There must be **no public DNS record or public tunnel route**
+for either hostname. No provider accounts have been connected and no provider billing
+or real model inference has been tested.
 
 ## Architecture and authentication
 
@@ -65,6 +67,8 @@ session, not the user's global Keycloak session.
 - One active Bifrost process (OSS live configuration is not synchronized between
   replicas); one CLIProxyAPI process (one active token refresher). These recover
   on another node from PostgreSQL, with brief downtime; this is not active/active HA.
+  Init containers wait for PostgreSQL/network readiness before starting each app,
+  avoiding connection-refused restart loops during initial provisioning or rollout.
 - Bifrost content logging is disabled; usage metadata is retained 14 days.
   CLIProxyAPI request logging is disabled, but bounded diagnostic error files may
   exist in its ephemeral workspace. Treat databases, backups and diagnostics as sensitive.
@@ -94,9 +98,7 @@ PYTHON=.venv/bin/python bash scripts/check.sh
 to a disposable directory. Those components are imported by the GitRepository;
 **do not commit a copy of them here**. Set `PLATFORM_DIR` for a different checkout.
 
-Before the registration is merged, validate against a platform checkout on
-`prepare-bifrost` (or set `PLATFORM_DIR` to a worktree of that branch). Afterwards,
-use the normal platform `main` checkout. The checks build the app, the platform's
+Use the normal platform `main` checkout. The checks build the app, the platform's
 `apps/` and its Keycloak realm, and check that their registration agrees.
 
 The ownership is the same as Cloudreve, Cypht and buunk-hub:
@@ -108,19 +110,17 @@ The ownership is the same as Cloudreve, Cypht and buunk-hub:
 | Internal Ingresses/TLS, login helper and validation tests | Internal CoreDNS names; platform application/route documentation |
 
 There is no platform patch, patch generator, or duplicate Keycloak configuration
-in this app repo. Review the ordinary platform branch before merging. Its
-registration creates no public tunnel routes or public DNS records. Private
+in this app repo. Registration is managed by ordinary platform commits and
+creates no public tunnel routes or public DNS records. Private
 hostname routes are managed in Cloudflare Zero Trust, not by the app manifests.
 
 ### 2. Deploy the services and Keycloak client first
 
-**The remaining steps change the live cluster. Do not run them during preparation.**
-
-When deployment is approved, merge the reviewed `prepare-bifrost` registration
-into **`hgd1-k8s/main`** and push, using the same ordinary Git workflow as the
-other apps. Flux watches `main`, not the review branch. This registers the app and
-its Keycloak client and internal CoreDNS names. Private hostname routes in
-Cloudflare Zero Trust are the remaining network publication step.
+**The remaining commands operate on the live cluster.** Registration is already
+merged into `hgd1-k8s/main`; future changes use the ordinary commit/push/Flux
+workflow. Flux watches `main`, not review branches. The registration creates
+the app, its Keycloak client and internal CoreDNS names. Private hostname routes
+in Cloudflare Zero Trust are the remaining network publication step.
 
 Then wait for Flux, or reconcile and check explicitly:
 

@@ -18,6 +18,26 @@ spec:
         runAsNonRoot: true
         fsGroup: 1000
         seccompProfile: { type: RuntimeDefault }
+      # A new Pod can start before CNPG/network policy is ready. Wait without
+      # crashing the application; labctl correctly warns on recent restarts.
+      initContainers:
+        - name: wait-for-postgres
+          image: postgres:18.3-alpine@sha256:54451ecb8ab38c24c3ec123f2fd501303a3a1856a5c66e98cecf2460d5e1e9d7
+          command: [/bin/sh, -ec]
+          args:
+            - 'until pg_isready -q -h "$PGHOST" -p 5432 -U "$PGUSER" -d bifrost; do sleep 2; done'
+          env:
+            - { name: PGHOST, value: bifrost-db-rw }
+            - name: PGUSER
+              valueFrom: { secretKeyRef: { name: bifrost-db-app, key: username } }
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { memory: 64Mi }
+          securityContext:
+            runAsUser: 1000
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
       containers:
         - name: bifrost
           image: maximhq/bifrost:v2.7.0@sha256:5d36913face05d0c55119846fd4bba12f1f7f973b8db40a9df8ff606aad01bfc

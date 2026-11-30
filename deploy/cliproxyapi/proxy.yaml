@@ -19,6 +19,24 @@ spec:
         runAsUser: 1000
         fsGroup: 1000
         seccompProfile: { type: RuntimeDefault }
+      # Let CNPG and Pod networking settle before starting the token store.
+      initContainers:
+        - name: wait-for-postgres
+          image: postgres:18.3-alpine@sha256:54451ecb8ab38c24c3ec123f2fd501303a3a1856a5c66e98cecf2460d5e1e9d7
+          command: [/bin/sh, -ec]
+          args:
+            - 'until pg_isready -q -h "$PGHOST" -p 5432 -U "$PGUSER" -d cliproxyapi; do sleep 2; done'
+          env:
+            - { name: PGHOST, value: cliproxyapi-db-rw }
+            - name: PGUSER
+              valueFrom: { secretKeyRef: { name: cliproxyapi-db-app, key: username } }
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { memory: 64Mi }
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
       containers:
         - name: cliproxyapi
           image: eceasy/cli-proxy-api:v8.1.8@sha256:29717a242f16aa12256b36a2d86f5ac7bbfe2dd002f23ce66eeb27fddbc096c0
