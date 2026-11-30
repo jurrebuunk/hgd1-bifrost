@@ -10,6 +10,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = list(yaml.safe_load_all(Path(sys.argv.pop(1)).read_text()))
+PLATFORM = Path(sys.argv.pop(1)).resolve()
 
 
 def resource(kind, name, namespace):
@@ -108,8 +109,36 @@ class DeploymentChecks(unittest.TestCase):
         self.assertEqual(ns["kubernetes.io/metadata.name"], "bifrost")
         self.assertFalse(any(d["kind"] in ("Ingress", "Gateway", "HTTPRoute") for d in DOCS))
 
+    def test_platform_registration(self):
+        docs = list(yaml.safe_load_all((PLATFORM / "apps/bifrost.yaml").read_text()))
+        source = next(d for d in docs if d["kind"] == "GitRepository")
+        deploy = next(d for d in docs if d["kind"] == "Kustomization")
+        self.assertEqual(source["spec"]["url"], "https://github.com/jurrebuunk/hgd1-bifrost")
+        self.assertEqual(source["spec"]["ref"], {"branch": "main"})
+        self.assertEqual(source["spec"]["include"][0]["toPath"], "components")
+        self.assertEqual(deploy["spec"]["path"], "./deploy")
+        self.assertEqual(deploy["spec"]["sourceRef"]["name"], source["metadata"]["name"])
+        self.assertEqual(deploy["spec"]["decryption"]["provider"], "sops")
+        apps = yaml.safe_load((PLATFORM / "apps/kustomization.yaml").read_text())
+        self.assertIn("bifrost.yaml", apps["resources"])
+        realm_files = yaml.safe_load((PLATFORM / "platform/keycloak-realm/kustomization.yaml").read_text())
+        self.assertIn("client-bifrost.sops.yaml", realm_files["resources"])
+        secret = yaml.safe_load((PLATFORM / "platform/keycloak-realm/client-bifrost.sops.yaml").read_text())
+        self.assertIn("sops", secret)
+        self.assertTrue(secret["stringData"]["client-secret"].startswith("ENC["))
+        job = yaml.safe_load((PLATFORM / "platform/keycloak-realm/job.yaml").read_text())
+        env = job["spec"]["template"]["spec"]["containers"][0]["env"]
+        client_secret = next(e for e in env if e["name"] == "BIFROST_CLIENT_SECRET")
+        self.assertEqual(client_secret["valueFrom"]["secretKeyRef"]["name"], secret["metadata"]["name"])
+
     def test_keycloak_client(self):
-        cfg = yaml.safe_load((ROOT / "integration/keycloak-client.yaml").read_text())
+        realm = yaml.safe_load((PLATFORM / "platform/keycloak-realm/hgd1.yaml").read_text())
+        clients = [c for c in realm["clients"] if c["clientId"] == "bifrost"]
+        self.assertEqual(len(clients), 1)
+        cfg = clients[0]
+        self.assertEqual(cfg["secret"], "$(env:BIFROST_CLIENT_SECRET)")
+        admins = next(g for g in realm["groups"] if g["name"] == "admins")
+        self.assertEqual(admins["clientRoles"]["bifrost"], ["bifrost-admin"])
         self.assertFalse(cfg["publicClient"])
         self.assertFalse(cfg["directAccessGrantsEnabled"])
         self.assertEqual(cfg["redirectUris"], ["https://bifrost.buunk.org/oauth2/callback"])

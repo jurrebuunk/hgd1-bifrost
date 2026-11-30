@@ -10,8 +10,10 @@ Flux, existing CloudNativePG/backups and SOPS; no custom images or build pipelin
 | CLIProxyAPI | Cluster-internal only; provider login through admin port-forwards |
 
 **Prepared, not deployed.** The encrypted secrets are already generated for the
-cluster's and Jurre's existing age recipients. Deployment still requires applying
-the platform patch, DNS records, and interactive Claude/Codex subscription logins.
+cluster's and Jurre's existing age recipients. Platform registration is a normal
+change on [`hgd1-k8s/prepare-bifrost`](https://github.com/jurrebuunk/hgd1-k8s/tree/prepare-bifrost),
+not a patch shipped by this app. Deployment still requires merging that registration,
+then publishing routes/DNS and completing interactive Claude/Codex subscription logins.
 No accounts have been connected and no provider billing has been tested.
 
 ## Architecture and authentication
@@ -87,29 +89,36 @@ PYTHON=.venv/bin/python bash scripts/check.sh
 to a disposable directory. Those components are imported by the GitRepository;
 **do not commit a copy of them here**. Set `PLATFORM_DIR` for a different checkout.
 
-`integration/hgd1-k8s.patch` registers the Flux source, Keycloak client/secret,
-`admins` role mapping, config-cli secret environment, and two tunnel routes.
-It was prepared against platform commit `fef629b`. If it has drifted, regenerate:
+Before the registration is merged, validate against a platform checkout on
+`prepare-bifrost` (or set `PLATFORM_DIR` to a worktree of that branch). Afterwards,
+use the normal platform `main` checkout. The checks build the app, the platform's
+`apps/` and its Keycloak realm, and check that their registration agrees.
 
-```sh
-.venv/bin/python scripts/prepare-platform.py ../hgd1-k8s
-# This only creates a patch and runs git apply --check; it changes no platform files.
-git -C ../hgd1-k8s apply --stat "$PWD/integration/hgd1-k8s.patch"
-git -C ../hgd1-k8s apply --check "$PWD/integration/hgd1-k8s.patch"
-```
+The ownership is the same as Cloudreve, Cypht and buunk-hub:
+
+| This app repo | `hgd1-k8s` |
+| --- | --- |
+| `deploy/`: workloads, databases, app-side encrypted secrets | `apps/bifrost.yaml`: Flux pointer importing shared components |
+| Dashboard proxy and API configuration | `platform/keycloak-realm/`: OIDC client, encrypted client secret, role/group mapping |
+| Login helper and validation tests | Tunnel routes when publishing; platform application/route documentation |
+
+There is no platform patch, patch generator, or duplicate Keycloak configuration
+in this app repo. Review the ordinary platform branch before merging. Its
+registration creates no tunnel routes or DNS records.
 
 ### 2. Deploy the services and Keycloak client first
 
-Start with a clean platform checkout. Apply the patch, but **publish the tunnel
-routes only after the Services are ready**:
+**The remaining steps change the live cluster. Do not run them during preparation.**
+
+When deployment is approved, merge the reviewed `prepare-bifrost` registration
+into **`hgd1-k8s/main`** and push, using the same ordinary Git workflow as the
+other apps. Flux watches `main`, not the review branch. This registers the app and
+its Keycloak client; it does not publish the app.
+
+Then wait for Flux, or reconcile and check explicitly:
 
 ```sh
 export KUBECONFIG=~/.kube/hgd1.yaml
-git -C ../hgd1-k8s apply "$PWD/integration/hgd1-k8s.patch"
-# Commit only the app registration and Keycloak changes in this first phase.
-git -C ../hgd1-k8s add apps platform/keycloak-realm
-git -C ../hgd1-k8s commit -m "Add Bifrost subscription gateway and Keycloak client"
-git -C ../hgd1-k8s push
 flux reconcile kustomization keycloak-realm --with-source
 flux reconcile kustomization apps --with-source
 flux reconcile kustomization bifrost --with-source
@@ -123,9 +132,21 @@ CNPG creates the database login Secrets automatically.
 
 ### 3. Publish
 
-Commit the already-applied tunnel changes and reconcile infrastructure:
+Only after the Services work inside the cluster, edit
+`hgd1-k8s/infrastructure/cloudflared/config.yaml` normally. Add these entries
+**above** the final `http_status:404` route:
+
+```yaml
+  - hostname: bifrost.buunk.org
+    service: http://dashboard.bifrost.svc.cluster.local:80
+  - hostname: ai.buunk.org
+    service: http://api.bifrost.svc.cluster.local:80
+```
+
+Validate, commit and push to the platform's `main`, then reconcile:
 
 ```sh
+kustomize build ../hgd1-k8s/infrastructure/cloudflared >/dev/null
 git -C ../hgd1-k8s add infrastructure/cloudflared/config.yaml
 git -C ../hgd1-k8s commit -m "Publish Keycloak-protected Bifrost dashboard and keyed API"
 git -C ../hgd1-k8s push
@@ -140,8 +161,10 @@ Create these **proxied CNAMEs** in Cloudflare (`buunk.org`):
 | `ai` | `464b884a-410d-4066-8946-0532c41f1978.cfargotunnel.com` |
 
 The existing zone handles HTTPS; no separate Kubernetes Ingress/certificate.
-Do not route either hostname directly to Bifrost or CLIProxyAPI. Optional: add a
-link to `bifrost.buunk.org` to buunk-hub's catalogue for the `bifrost-admin` role.
+Do not route either hostname directly to Bifrost or CLIProxyAPI. After verification,
+move the prepared entries in the platform's routes/application docs to their live
+tables and update its Keycloak documentation. Optional: add a link to
+`bifrost.buunk.org` to buunk-hub's catalogue for the `bifrost-admin` role.
 
 ### 4. Connect subscription accounts
 
@@ -226,13 +249,14 @@ accounts**, not production Keycloak login, Cloudflare streaming, or subscription
   `dashboard-auth.conf` Bearer value together, then restart Bifrost. Keep username fixed.
 - After changing any Secret, restart its Deployment; ConfigMap changes roll Bifrost
   automatically. Rotate the OIDC secret in both app/platform Secrets and reapply
-  the realm. Use `scripts/prepare-platform.py` only for initial registration.
+  the realm through the normal `hgd1-k8s` commit/push/Flux workflow.
 - Images are version- and digest-pinned. Review release/migration notes and rerun
   checks when upgrading. Database migrations may make an image rollback unsafe.
 
 Secrets: `SOPS_AGE_KEY_CMD="ssh-to-age -private-key -i ~/.ssh/id_ed25519" sops <file>`.
-`scripts/init-secrets.py` is only for a **new**, separate installation and refuses
-to overwrite existing files. Never regenerate the whole secret set for this deployment.
+Secrets are already generated. The matching Keycloak-side OIDC secret is managed
+only in `hgd1-k8s/platform/keycloak-realm/client-bifrost.sops.yaml`. Edit secrets
+with SOPS as in the platform docs; never regenerate the whole secret set for this deployment.
 
 Upstream references:
 [Bifrost runtime](https://docs.getbifrost.ai/deployment-guides/runtime-contract) ·
