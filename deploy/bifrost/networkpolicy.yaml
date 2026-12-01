@@ -35,3 +35,17 @@ spec:
         - namespaceSelector:
             matchLabels: { kubernetes.io/metadata.name: monitoring }
       ports: [{ port: 9187, protocol: TCP }]
+---
+# Laya decision server on hgd1-gpu1 (nix-hgd1-gpu1, modules/laya.nix).
+# egress-default blocks the site range, so allow exactly this host and port.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: egress-laya
+spec:
+  podSelector: { matchLabels: { app: bifrost } }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock: { cidr: 10.10.20.50/32 }
+      ports: [{ port: 8000, protocol: TCP }]

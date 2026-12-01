@@ -104,7 +104,7 @@ class DeploymentChecks(unittest.TestCase):
         nginx = (ROOT / "deploy/bifrost/nginx.conf").read_text()
         self.assertIn("location / { return 404; }", nginx)
         self.assertIn("proxy_buffering off;", nginx)
-        self.assertIn("^/v1/(chat/completions|responses|models)$", nginx)
+        self.assertIn("^/v1/(chat/completions|responses|models|decisions)$", nginx)
         self.assertIn("^/mcp/[a-z0-9-]+$", nginx)  # per Virtual MCP/client only, never bare /mcp
         public, private = nginx.split("# PRIVATE dashboard adapter:", 1)
         self.assertNotIn("dashboard-auth.conf", public)

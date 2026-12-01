@@ -217,6 +217,7 @@ curl --fail --no-buffer https://ai.buunk.org/v1/chat/completions \
 
 SDK base URL: `https://ai.buunk.org/v1` (**WARP required**). The exposed routes are exactly
 `/v1/models`, `/v1/chat/completions`, `/v1/responses` (HTTP/SSE; no WebSocket API),
+`/v1/decisions` (decision models; the `typesafe` provider points at Laya on hgd1-gpu1),
 plus the MCP gateway per Virtual MCP or client, `/mcp/<slug>` (not the combined `/mcp`).
 A virtual key sees only the MCP tools granted to it (deny by default).
 No embeddings, uploads, batch API or management paths are published.
