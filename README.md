@@ -216,8 +216,14 @@ curl --fail --no-buffer https://ai.buunk.org/v1/chat/completions \
 ```
 
 SDK base URL: `https://ai.buunk.org/v1` (**WARP required**). The exposed routes are exactly
-`/v1/models`, `/v1/chat/completions`, `/v1/responses` (HTTP/SSE; no WebSocket API).
+`/v1/models`, `/v1/chat/completions`, `/v1/responses` (HTTP/SSE; no WebSocket API),
+plus the MCP gateway per Virtual MCP or client, `/mcp/<slug>` (not the combined `/mcp`).
+A virtual key sees only the MCP tools granted to it (deny by default).
 No embeddings, uploads, batch API or management paths are published.
+
+MCP: `GitHub_Remote` (GitHub's remote MCP server, fine-grained token in its
+headers) and Virtual MCP `bitch-github` (all its tools) attached to key
+`Hermes-bitch` were set up in the dashboard, so they live in the database.
 
 In the dashboard, issue a separate virtual key per app, restricting it to the
 `subscriptions` provider and desired models/limits. Once those work, remove the

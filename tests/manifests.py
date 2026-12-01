@@ -105,6 +105,7 @@ class DeploymentChecks(unittest.TestCase):
         self.assertIn("location / { return 404; }", nginx)
         self.assertIn("proxy_buffering off;", nginx)
         self.assertIn("^/v1/(chat/completions|responses|models)$", nginx)
+        self.assertIn("^/mcp/[a-z0-9-]+$", nginx)  # per Virtual MCP/client only, never bare /mcp
         public, private = nginx.split("# PRIVATE dashboard adapter:", 1)
         self.assertNotIn("dashboard-auth.conf", public)
         self.assertIn("listen 127.0.0.1:8082;", private)

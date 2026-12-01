@@ -147,6 +147,7 @@ def main():
                 assert http(api, path)[0] in (400, 404), path
             for key in (None, "sk-bf-invalid"):
                 assert http(api, "/v1/models", key)[0] in (401, 403)
+                assert http(api, "/mcp/github", key)[0] in (401, 403), "unauthorized MCP"
                 status, _, _ = http(api, "/v1/chat/completions", key,
                     b'{"model":"subscriptions/nonexistent","messages":[{"role":"user","content":"test"}]}')
                 assert status in (401, 403), f"unauthorized chat: HTTP {status}"
