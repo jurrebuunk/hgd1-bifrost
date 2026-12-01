@@ -222,8 +222,10 @@ A virtual key sees only the MCP tools granted to it (deny by default).
 No embeddings, uploads, batch API or management paths are published.
 
 MCP: `GitHub_Remote` (GitHub's remote MCP server, fine-grained token in its
-headers) and Virtual MCP `bitch-github` (all its tools) attached to key
-`Hermes-bitch` were set up in the dashboard, so they live in the database.
+headers, `allowed_extra_headers: [Mcp-Param-owner, Mcp-Param-repo]` so callers can
+pass the per-call headers GitHub requires) and Virtual MCP `bitch-github` (all its
+tools) attached to key `Hermes-bitch` were set up in the dashboard, so they live in
+the database.
 
 In the dashboard, issue a separate virtual key per app, restricting it to the
 `subscriptions` provider and desired models/limits. Once those work, remove the
